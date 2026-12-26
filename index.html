@@ -122,6 +122,15 @@ nav.picker{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-block:
 .preview p{color:var(--muted);font-size:.85rem;margin:8px 0 0}
 .grid{--card:230px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(var(--card),45%),1fr));gap:16px}
 .grid figure{margin:0;position:relative}
+/* Doppelseitige Karten: Wende-Knopf unter der Karte, Karte dreht sich in 3D */
+.flip{position:relative;perspective:1400px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.flip-in{position:relative;width:100%;transition:transform .6s cubic-bezier(.4,.2,.2,1);transform-style:preserve-3d}
+.flip.on .flip-in{transform:rotateY(180deg)}
+.flip .face{backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.flip .face.back{position:absolute;inset:0;height:100%;transform:rotateY(180deg)}
+.flip-btn{background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:3px 12px;font:600 .78rem var(--f-mono);color:var(--muted);cursor:pointer;white-space:nowrap}
+.flip-btn:hover{color:var(--fg);border-color:var(--muted)}
+.flip.on .flip-btn{color:var(--deck);border-color:var(--deck)}
 .grid img{border-radius:4.75%/3.5%;cursor:zoom-in;aspect-ratio:488/680;width:100%;object-fit:cover;background:var(--surface-2);display:block}
 .grid .badge{position:absolute;top:6px;left:6px;background:var(--bg);border-radius:4px;font:600 .72rem var(--f-mono);padding:1px 5px}
 .grid .warn{outline:3px solid var(--bad);outline-offset:-3px;border-radius:4.75%/3.5%}
@@ -219,6 +228,7 @@ select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-
 .cmp-note{color:var(--muted);font-size:.85rem;margin:12px 0 0;max-width:80ch}
 
 @media (max-width:820px){
+  .stage-inner .flip{max-width:260px}
   .stage-inner{grid-template-columns:1fr;padding:20px}
   .cmd-card{max-width:260px}
   .main{grid-template-columns:1fr}
@@ -233,6 +243,9 @@ select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-
   .power{grid-template-columns:1fr 1fr}
   .pw-why{grid-column:1/-1}
   .cmp .hide-s{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .flip-in{transition:none}
 }
 @media (prefers-reduced-motion:no-preference){
   .row,.tab{transition:background .12s,color .12s}
@@ -3138,6 +3151,14 @@ function imgFor(name, kind="normal"){
   if(a&&a[kind]) return a[kind];
   return c&&c[kind] ? c[kind] : "";
 }
+/* Bild einer Karte; hat sie eine beschriftete Rückseite, mit Wende-Knopf darunter */
+function faceHTML(name, cls, attrs){
+  const front=imgFor(name), back=imgFor(name,"back");
+  const img=(src,extra,alt)=>`<img ${attrs||""} class="${cls} ${extra}" src="${esc(src)}" alt="${esc(alt)}" title="${esc(name)}" data-card="${esc(name)}">`;
+  if(!back) return img(front,"",name);
+  return `<div class="flip"><div class="flip-in">${img(front,"face",name)}${img(back,"face back",name+" (Rückseite)").replace("<img ",'<img loading="lazy" ')}</div>
+    <button class="flip-btn" type="button" aria-pressed="false" aria-label="${esc(name)} umdrehen">↻ Rückseite</button></div>`;
+}
 const GROUPS=[
   ["Länder",t=>/\bLand\b/.test(t)&&!/Creature/.test(t)],
   ["Sagas",t=>/\bSaga\b/.test(t)],
@@ -3318,7 +3339,7 @@ function render(){
   <section class="stage" aria-label="Commander">
     <div class="stage-bg" style="background-image:url('${esc(cmdArt)}')"></div>
     <div class="stage-inner">
-      <img class="cmd-card" src="${esc(cmdImg)}" alt="${esc(deck.commander)}" data-card="${esc(deck.commander)}">
+      ${faceHTML(deck.commander,"cmd-card")}
       <div class="cmd-info">
         <span class="eyebrow">Commander · ${esc(deck.name)}</span>
         <h2>${esc(cmd.name)}</h2>
@@ -3373,7 +3394,7 @@ function render(){
     ${ORDER.filter(g=>grouped[g]).map(g=>`<div class="grid-group">${g} <small style="color:var(--muted);font-family:var(--f-mono)">${grouped[g].reduce((s,e)=>s+e.qty,0)}</small></div>`+
       grouped[g].map(e=>{const cl=e.c&&e.c.legal?e.c.legal.commander:null;const src=imgFor(e.name);
         return `<figure>${e.qty>1?`<span class="badge">${e.qty}×</span>`:""}${cl==="banned"?`<span class="badge ban">In Commander gebannt</span>`:""}${isGC(e.name)?`<span class="badge gc" title="Game Changer">GC</span>`:""}
-        ${src?`<img loading="lazy" class="${offColor(e.c,ci)?"warn":""}" src="${esc(src)}" alt="${esc(e.name)}" title="${esc(e.name)}" data-card="${esc(e.name)}">`
+        ${src?faceHTML(e.name,offColor(e.c,ci)?"warn":"",'loading="lazy"')
              :`<button class="ph" data-card="${esc(e.name)}">${esc(e.name)}</button>`}</figure>`}).join("")).join("")}
   </div>`}
   ${deck.planned&&deck.planned.length?`
@@ -3385,6 +3406,11 @@ function render(){
   <p class="status" id="status"></p>`;
   const main=document.getElementById("deck"); main.innerHTML=html;
 
+  main.querySelectorAll(".flip-btn").forEach(b=>b.onclick=e=>{
+    e.stopPropagation();
+    const f=b.closest(".flip"); const on=f.classList.toggle("on");
+    b.setAttribute("aria-pressed",on); b.textContent=on?"↻ Vorderseite":"↻ Rückseite";
+  });
   main.querySelectorAll("[data-card]").forEach(el=>{
     el.addEventListener("click",()=>openCard(el.dataset.card));
     el.addEventListener("mouseenter",()=>{const pv=document.getElementById("pv");const s=imgFor(el.dataset.card);if(pv&&s)pv.src=s;});
@@ -3429,7 +3455,7 @@ async function openCard(name){
     </div></div>`);
   let showingBack=false;
   const flip=document.getElementById("flip");
-  if(flip) flip.onclick=()=>{showingBack=!showingBack;document.getElementById("bigImg").src=showingBack?c.back:imgFor(name);flip.textContent=showingBack?"Vorderseite zeigen":"Rückseite zeigen";};
+  if(flip) flip.onclick=()=>{showingBack=!showingBack;document.getElementById("bigImg").src=showingBack?imgFor(name,"back"):imgFor(name);flip.textContent=showingBack?"Vorderseite zeigen":"Rückseite zeigen";};
   const rs=document.getElementById("resetArt");
   if(rs) rs.onclick=()=>{delete artChoice[artKey(name)];store.set("mtg-art",artChoice);render();openCard(name);};
   try{
@@ -3446,7 +3472,7 @@ async function openCard(name){
     }).join("") || `<p class="hint">Keine weiteren Artworks gefunden.</p>`;
     arts.querySelectorAll("button[data-i]").forEach(b=>b.onclick=()=>{
       const p=prints[+b.dataset.i]; const im=p.image_uris||p.card_faces[0].image_uris;
-      artChoice[artKey(name)]={normal:im.normal,art_crop:im.art_crop,set:p.set,cn:p.collector_number};
+      artChoice[artKey(name)]={normal:im.normal,art_crop:im.art_crop,back:(p.card_faces&&p.card_faces[1]&&p.card_faces[1].image_uris)?p.card_faces[1].image_uris.normal:null,set:p.set,cn:p.collector_number};
       store.set("mtg-art",artChoice);
       arts.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));
       document.getElementById("bigImg").src=im.normal;
